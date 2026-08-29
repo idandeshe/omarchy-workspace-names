@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "idan.workspace-names",
+  "name": "Workspace names",
+  "version": "1.0.0",
+  "author": "idan",
+  "description": "Name and colour each workspace, and show the focused one in the bar",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Workspace names",
+    "description": "Shows the focused workspace's name; click to edit the whole list",
+    "category": "Compositor",
+    "allowMultiple": false,
+    "defaultSection": "left",
+    "defaults": {
+      "color": ""
+    },
+    "schema": [
+      {
+        "key": "color",
+        "type": "string",
+        "label": "Label color",
+        "description": "Hex colour for workspaces with no colour of their own. Empty uses the theme accent."
+      }
+    ]
+  }
+}
