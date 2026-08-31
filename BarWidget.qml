@@ -102,6 +102,26 @@ BarWidget {
     root.saveStore()
   }
 
+  // Commit a whole edit at once. The editor batches its rows behind a Save
+  // button, so this is one file write and one Hyprland reconcile for the lot
+  // rather than one of each per row. setName/setColor stay for single changes.
+  function applyDraft(names, colors) {
+    var nextNames = {}
+    for (var nameKey in names) {
+      var label = root.sanitize(names[nameKey])
+      if (label !== "") nextNames[String(nameKey)] = label
+    }
+    var nextColors = {}
+    for (var colorKey in colors) {
+      var hex = root.sanitizeColor(colors[colorKey])
+      if (hex !== "") nextColors[String(colorKey)] = hex
+    }
+    root.names = nextNames
+    root.colors = nextColors
+    root.saveStore()
+    root.applyAll()
+  }
+
   FileView {
     id: storeFile
     path: root.storePath
@@ -159,12 +179,46 @@ BarWidget {
 
   readonly property string focusedColor: root.colorFor(root.focusedId)
 
-  // The focused workspace's own colour wins; then `"color"` from this widget's
-  // shell.json entry; then the theme accent.
-  readonly property color labelColor: {
-    if (root.focusedColor !== "") return root.focusedColor
+  // Colour for a workspace with none of its own: `"color"` from this widget's
+  // shell.json entry, else the theme accent. A workspace's own colour is
+  // applied per chip, so this is only ever the fallback.
+  readonly property color baseColor: {
     var custom = String(root.setting("color", "") || "")
     return custom !== "" ? custom : Color.accent
+  }
+
+  // Ids that actually carry a name, in workspace order. The always-show row is
+  // built from this, so it grows and shrinks as you name things.
+  readonly property var namedIds: {
+    var ids = []
+    for (var key in root.names) {
+      var id = parseInt(key, 10)
+      if (id >= 1 && id <= 10) ids.push(id)
+    }
+    ids.sort(function(left, right) { return left - right })
+    return ids
+  }
+
+  readonly property bool alwaysShowNames: root.setting("alwaysShowNames", false) === true
+
+  // A vertical bar has no room for a row, and with nothing named there would be
+  // no chips at all -- both fall back to the single chip, which also keeps the
+  // tag glyph (and with it the editor) reachable.
+  readonly property bool rowMode: root.alwaysShowNames && !root.vertical && root.namedIds.length > 0
+
+  // Widget settings live in the bar layout entry in shell.json, written through
+  // the shell's own API -- the same path omarchy.power and omarchy.clock use to
+  // persist a toggled setting.
+  function setAlwaysShowNames(value) {
+    root.settings = Object.assign({}, root.settings, { alwaysShowNames: value === true })
+    if (root.bar && root.bar.shell && typeof root.bar.shell.updateEntryInline === "function")
+      root.bar.shell.updateEntryInline(root.moduleName, root.settings)
+  }
+
+  // Same dispatcher omarchy.workspaces uses for its pips.
+  function focusWorkspace(id) {
+    if (!root.bar) return
+    root.bar.run("hyprctl dispatch " + Util.shellQuote("hl.dsp.focus({ workspace = \"" + id + "\" })"))
   }
 
   // ---- Placement -----------------------------------------------------------
@@ -225,7 +279,7 @@ BarWidget {
     if (!target) return
     if ("bar" in target) target.bar = root.bar
     if ("settings" in target) target.settings = root.settings
-    if ("anchorItem" in target) target.anchorItem = button
+    if ("anchorItem" in target) target.anchorItem = root
     if ("hostWidget" in target) target.hostWidget = root
   }
 
@@ -240,7 +294,19 @@ BarWidget {
 
   function open() { if (panelLoader.item && panelLoader.item.openFromHotkey) panelLoader.item.openFromHotkey() }
   function close() { if (panelLoader.item && panelLoader.item.close) panelLoader.item.close() }
+  function toggle() { root.togglePanel() }
   function closeForPopoutSwitch() { if (panelLoader.item) panelLoader.item.closeForPopoutSwitch() }
+
+  // Straight to the settings view. Worth its own route because in row mode a
+  // left click on a name switches workspace, leaving the editor reachable only
+  // by clicking the current workspace or right-clicking -- neither announces
+  // itself.
+  function openSettings() {
+    var panel = panelLoader.item
+    if (!panel) return
+    panel.view = "settings"
+    if (!panel.opened && panel.openFromHotkey) panel.openFromHotkey()
+  }
 
   onSettingsChanged: root.injectPanel()
 
@@ -255,44 +321,68 @@ BarWidget {
     }
   }
 
-  // The open-panel dot the bar draws under an active module should track the
-  // label, not the whole padded slot.
-  readonly property real openPanelIndicatorWidth: button.implicitWidth
+  // The bar's open-panel dot should track the label, not the padded slot. In
+  // row mode there is no single label to track, so fall through to the bar's
+  // own default by reporting no hint.
+  readonly property real openPanelIndicatorWidth: root.rowMode ? 0 : soloChip.implicitWidth
 
-  implicitWidth: root.leadingPad + button.implicitWidth
-  implicitHeight: button.implicitHeight
+  implicitWidth: root.leadingPad + (root.rowMode ? nameRow.implicitWidth : soloChip.implicitWidth)
+  implicitHeight: root.rowMode ? nameRow.implicitHeight : soloChip.implicitHeight
 
-  WidgetButton {
-    id: button
+  // One chip per named workspace. Clicking one switches to it; clicking the
+  // one you are on opens the editor.
+  Row {
+    id: nameRow
+    visible: root.rowMode
+    anchors.right: parent.right
+    anchors.verticalCenter: parent.verticalCenter
+    // Outlined chips need more air between them than bare text did.
+    spacing: Style.space(4)
+
+    Repeater {
+      model: root.rowMode ? root.namedIds : []
+
+      Chip {
+        required property int modelData
+
+        bar: root.bar
+        wsId: modelData
+        label: root.nameFor(modelData)
+        assigned: root.colorFor(modelData)
+        fallback: root.baseColor
+        focused: root.focusedId === modelData
+        onSwitchRequested: root.focusWorkspace(modelData)
+        onEditRequested: root.togglePanel()
+      }
+    }
+
+    // Trails the names: a visible way into the settings, since the chips
+    // themselves are spoken for by switching.
+    WidgetButton {
+      bar: root.bar
+      text: "\uf013"
+      foreground: root.baseColor
+      dimmed: true
+      tooltipText: "Workspace name settings"
+      horizontalMargin: 6
+      onPressed: function(b) { root.openSettings() }
+    }
+  }
+
+  // The focused workspace on its own -- the default, and the fallback whenever
+  // a row would be empty or would not fit.
+  Chip {
+    id: soloChip
+    visible: !root.rowMode
     anchors.right: parent.right
     anchors.verticalCenter: parent.verticalCenter
     bar: root.bar
-    // Falls back to a tag glyph so the editor stays reachable on a workspace
-    // that has no name yet.
-    text: root.focusedLabel !== "" ? root.focusedLabel : ""
-    foreground: root.labelColor
-    // A coloured-but-unnamed workspace still reads as deliberate, so only
-    // dim the fallback glyph when there is nothing set at all.
-    dimmed: root.focusedLabel === "" && root.focusedColor === ""
-    tooltipText: root.focusedLabel !== "" ? "Workspace " + root.focusedId + ": " + root.focusedLabel : "Name this workspace"
-    horizontalMargin: 7.5
-    onPressed: function(b) { root.togglePanel() }
-  }
-
-  // Pill behind the label, in the focused workspace's colour. A tint rather
-  // than a solid fill: at a 26px bar height a saturated block behind the label
-  // costs more legibility than the extra prominence buys.
-  Rectangle {
-    anchors.fill: button
-    anchors.topMargin: Style.space(3)
-    anchors.bottomMargin: Style.space(3)
-    z: -1
-    visible: root.focusedColor !== ""
-    color: Util.alpha(root.labelColor, 0.18)
-    border.color: Util.alpha(root.labelColor, 0.45)
-    border.width: Math.max(1, Style.space(1))
-    // Follows Hyprland's decoration:rounding through Style.cornerRadius, so the
-    // pill matches the window corners on this desktop -- square where they are.
-    radius: Math.min(Style.cornerRadius, height / 2)
+    wsId: root.focusedId
+    label: root.focusedLabel
+    assigned: root.focusedColor
+    fallback: root.baseColor
+    focused: true
+    onSwitchRequested: root.togglePanel()
+    onEditRequested: root.togglePanel()
   }
 }

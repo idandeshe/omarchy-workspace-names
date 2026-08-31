@@ -2,9 +2,10 @@
   "schemaVersion": 1,
   "id": "idan.workspace-names",
   "name": "Workspace names",
-  "version": "1.0.0",
-  "author": "idan",
-  "description": "Name and colour each workspace, and show the focused one in the bar",
+  "version": "1.1.0",
+  "author": "Idan Deshe",
+  "license": "MIT",
+  "description": "Name and colour your workspaces, and see them in the bar",
   "kinds": [
     "bar-widget"
   ],
@@ -18,7 +19,8 @@
     "allowMultiple": false,
     "defaultSection": "left",
     "defaults": {
-      "color": ""
+      "color": "",
+      "alwaysShowNames": false
     },
     "schema": [
       {
@@ -26,6 +28,12 @@
         "type": "string",
         "label": "Label color",
         "description": "Hex colour for workspaces with no colour of their own. Empty uses the theme accent."
+      },
+      {
+        "key": "alwaysShowNames",
+        "type": "boolean",
+        "label": "Always show names",
+        "description": "Show every named workspace in the bar, not just the current one."
       }
     ]
   }

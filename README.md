@@ -49,10 +49,37 @@ Move it with `omarchy bar move idan.workspace-names --section left`, or edit
 
 - The bar shows the focused workspace's name, or a dimmed tag glyph when it has
   none. **Click it** to open the editor.
-- **Enter** saves a row, **Esc** cancels it, an empty field clears the name.
 - **Click a row's swatch** to open a palette of the active theme's colours. The
   hollow chip clears the colour back to the default.
-- A workspace with a colour gets a tinted pill behind its label in the bar.
+- Names render as tags in the bar: the current workspace is filled with its
+  colour, the rest are outlined. That container is what separates them from the
+  glyph icons alongside.
+- Edits are held until you press **Save**. Changed rows are marked, and closing
+  with unsaved work asks whether to save or discard it. **Esc** in a field puts
+  that row back to its last saved value.
+
+### Settings
+
+The gear in the editor's header opens the settings view; the chevron goes back.
+
+**Always show names** — instead of only the workspace you are on, the bar shows
+a chip for **every named workspace**. Then:
+
+| | |
+|---|---|
+| Click another workspace's name | switch to it |
+| Click the name of the workspace you are on | open the editor |
+| Right-click any name | open the editor |
+
+Clicking the current workspace opens the editor because there is nowhere to
+switch to. A **gear badge trails the row** as a visible route into the settings,
+since the names themselves are spoken for by switching.
+
+With nothing named yet, or on a vertical bar, it falls back to the single label.
+
+The setting is stored on the widget's entry in `~/.config/omarchy/shell.json`
+(`"alwaysShowNames": true`), written through Omarchy's own API when you toggle
+it — the same way the built-in clock and power widgets persist theirs.
 
 ## Colours
 
