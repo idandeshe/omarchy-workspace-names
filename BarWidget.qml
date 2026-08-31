@@ -209,11 +209,16 @@ BarWidget {
   // Widget settings live in the bar layout entry in shell.json, written through
   // the shell's own API -- the same path omarchy.power and omarchy.clock use to
   // persist a toggled setting.
-  function setAlwaysShowNames(value) {
-    root.settings = Object.assign({}, root.settings, { alwaysShowNames: value === true })
+  function setSetting(key, value) {
+    var next = {}
+    next[key] = value
+    root.settings = Object.assign({}, root.settings, next)
     if (root.bar && root.bar.shell && typeof root.bar.shell.updateEntryInline === "function")
       root.bar.shell.updateEntryInline(root.moduleName, root.settings)
   }
+
+  function setAlwaysShowNames(value) { root.setSetting("alwaysShowNames", value === true) }
+  function setUpdateChecks(value) { root.setSetting("updateChecks", value === true) }
 
   // Same dispatcher omarchy.workspaces uses for its pips.
   function focusWorkspace(id) {
@@ -271,6 +276,87 @@ BarWidget {
   Connections {
     target: Color
     function onAccentChanged() { root.reloadPalette() }
+  }
+
+  // ---- Update check --------------------------------------------------------
+  // Same shape as the first-party omarchy.system-update widget: a Process, a
+  // six-hour repeating Timer, and a flag the UI binds to.
+  //
+  // The HEAD vs FETCH_HEAD comparison is exactly what omarchy-plugin-update
+  // does, so what this reports and what an update would actually do cannot
+  // disagree. Nothing is merged here -- the incoming manifest is read straight
+  // out of the fetched ref, so the UI can name the version on offer.
+  readonly property bool updateChecks: root.setting("updateChecks", true) !== false
+  property string installedVersion: ""
+  property string updateVersion: ""
+  property bool gitManaged: true
+  property bool checking: false
+  readonly property bool updateAvailable: root.updateVersion !== ""
+
+  // A bar widget is instantiated once per monitor. Without this, a two-screen
+  // setup would fetch twice on every tick.
+  readonly property bool checkLeader: {
+    if (!root.bar || typeof root.bar.moduleWidgets !== "function") return true
+    var peers = root.bar.moduleWidgets(root.moduleName)
+    return peers.length === 0 || peers[0] === root
+  }
+
+  function checkForUpdate() {
+    if (!root.updateChecks || checkProc.running) return
+    root.checking = true
+    checkProc.running = true
+  }
+
+  function applyCheckResult(text) {
+    var out = String(text || "").trim()
+    root.checking = false
+    root.gitManaged = out !== "NOGIT"
+    root.updateVersion = (out === "NOGIT" || out === "") ? "" : out
+  }
+
+  function runUpdate() {
+    if (!root.bar) return
+    // Omarchy's documented policy is that a plugin update shows its diff before
+    // touching anything, and its own system-update widget opens a terminal the
+    // same way. `--yes` is the scripting path, not a button.
+    root.bar.run("omarchy-launch-floating-terminal-with-presentation "
+      + Util.shellQuote("omarchy plugin update " + root.moduleName))
+  }
+
+  Process {
+    id: checkProc
+    command: ["bash", "-lc",
+      "export GIT_TERMINAL_PROMPT=0\n"
+      + "d=\"$HOME/.config/omarchy/plugins/" + root.moduleName + "\"\n"
+      + "[ -d \"$d/.git\" ] || { echo NOGIT; exit 0; }\n"
+      // timeout so a dead network or a credential prompt can never wedge this.
+      + "timeout 20 git -C \"$d\" fetch --quiet origin HEAD 2>/dev/null || exit 0\n"
+      + "[ \"$(git -C \"$d\" rev-parse HEAD)\" = \"$(git -C \"$d\" rev-parse FETCH_HEAD)\" ] && exit 0\n"
+      + "git -C \"$d\" show FETCH_HEAD:manifest.json 2>/dev/null | grep -m1 '\"version\"' | cut -d'\"' -f4\n"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: root.applyCheckResult(text)
+    }
+    onExited: function(exitCode) { root.checking = false }
+  }
+
+  // Reads our own installed version for the settings row. Local file, no network.
+  FileView {
+    id: manifestFile
+    path: Quickshell.env("HOME") + "/.config/omarchy/plugins/" + root.moduleName + "/manifest.json"
+    watchChanges: false
+    printErrors: false
+    onLoaded: {
+      try { root.installedVersion = String(JSON.parse(text()).version || "") } catch (e) {}
+    }
+  }
+
+  Timer {
+    interval: 21600000   // 6h, matching omarchy.system-update
+    running: root.updateChecks && root.checkLeader
+    repeat: true
+    triggeredOnStart: true
+    onTriggered: root.checkForUpdate()
   }
 
   // ---- Panel wiring --------------------------------------------------------
@@ -357,15 +443,37 @@ BarWidget {
     }
 
     // Trails the names: a visible way into the settings, since the chips
-    // themselves are spoken for by switching.
-    WidgetButton {
-      bar: root.bar
-      text: "\uf013"
-      foreground: root.baseColor
-      dimmed: true
-      tooltipText: "Workspace name settings"
-      horizontalMargin: 6
-      onPressed: function(b) { root.openSettings() }
+    // themselves are spoken for by switching. Doubles as the pending-update
+    // signal, so a waiting update adds no new bar chrome.
+    Item {
+      implicitWidth: gearButton.implicitWidth
+      implicitHeight: gearButton.implicitHeight
+
+      WidgetButton {
+        id: gearButton
+        anchors.fill: parent
+        bar: root.bar
+        text: "\uf013"
+        foreground: root.baseColor
+        dimmed: !root.updateAvailable
+        tooltipText: root.updateAvailable
+          ? "Update available: " + root.updateVersion
+          : "Workspace name settings"
+        horizontalMargin: 6
+        onPressed: function(b) { root.openSettings() }
+      }
+
+      Rectangle {
+        visible: root.updateAvailable
+        width: Style.space(5)
+        height: Style.space(5)
+        radius: height / 2
+        anchors.right: gearButton.right
+        anchors.top: gearButton.top
+        anchors.rightMargin: Style.space(3)
+        anchors.topMargin: Style.space(5)
+        color: root.bar ? root.bar.urgent : Color.urgent
+      }
     }
   }
 

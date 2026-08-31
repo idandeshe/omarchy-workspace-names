@@ -102,6 +102,27 @@ theme's.
 The pill's corners follow `Style.cornerRadius`, which mirrors Hyprland's
 `decoration:rounding`, so it is square on a desktop with rounding at `0`.
 
+## Updates
+
+The settings view shows the installed version and whether a newer one exists.
+When one does, a dot appears on the gear badge in the bar and the button becomes
+**Update**.
+
+Updating opens a floating terminal running `omarchy plugin update`, which shows
+you the diff and asks before pulling. That is deliberate: plugins run
+unsandboxed inside `omarchy-shell`, and Omarchy's own policy is that "updates
+show a diff of the changes before touching anything." The CLI validates the
+result and rolls back automatically if it fails. Restart the shell afterwards to
+load the new code.
+
+**Network use.** To check, the plugin runs `git fetch` against its own
+repository at shell start and every six hours. Nothing is sent or collected — it
+is the same fetch `omarchy plugin update` performs, and the comparison is
+`HEAD` vs `FETCH_HEAD`. Turn it off with the **Check for updates** toggle in
+settings, or set `"updateChecks": false` on the widget's entry in `shell.json`.
+A plugin installed by hand rather than by `omarchy plugin add` has no remote to
+check, and the settings view says so instead of offering an update.
+
 ## Store
 
 `~/.config/omarchy/workspace-names.json`

@@ -110,6 +110,7 @@ Panel {
   // ---- Lifecycle -----------------------------------------------------------
   function open() {
     root.controller.show()
+    if (root.hostWidget && root.hostWidget.updateChecks) root.hostWidget.checkForUpdate()
     // The palette is read from the theme's colors.toml without a file watch,
     // so refresh it here in case the theme changed since the last open.
     if (root.hostWidget) root.hostWidget.reloadPalette()
@@ -441,6 +442,82 @@ Panel {
             fontFamily: root.fontFamily
             // Toggle is stateless about the value, so flip it here.
             onClicked: if (root.hostWidget) root.hostWidget.setAlwaysShowNames(!root.hostWidget.alwaysShowNames)
+          }
+
+          Toggle {
+            width: parent.width
+            label: "Check for updates"
+            description: "Fetch this plugin's repository at startup and every six hours to see if a newer version exists."
+            checked: root.hostWidget ? root.hostWidget.updateChecks : true
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+            onClicked: if (root.hostWidget) root.hostWidget.setUpdateChecks(!root.hostWidget.updateChecks)
+          }
+
+          PanelSeparator { width: parent.width }
+
+          // Version + update state.
+          Item {
+            width: parent.width
+            height: Style.space(34)
+
+            Column {
+              anchors.left: parent.left
+              anchors.verticalCenter: parent.verticalCenter
+              spacing: Style.space(2)
+
+              Text {
+                text: root.hostWidget && root.hostWidget.installedVersion !== ""
+                  ? "Version " + root.hostWidget.installedVersion
+                  : "Version"
+                color: root.foreground
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.body
+              }
+
+              Text {
+                text: {
+                  if (!root.hostWidget) return ""
+                  if (!root.hostWidget.gitManaged) return "installed manually — not updatable"
+                  if (root.hostWidget.checking) return "checking…"
+                  if (root.hostWidget.updateAvailable) return root.hostWidget.updateVersion + " available"
+                  if (!root.hostWidget.updateChecks) return "update checks off"
+                  return "up to date"
+                }
+                color: root.hostWidget && root.hostWidget.updateAvailable
+                  ? (root.bar ? root.bar.urgent : Color.urgent)
+                  : Qt.darker(root.foreground, 1.5)
+                font.family: root.fontFamily
+                font.pixelSize: Style.font.caption
+              }
+            }
+
+            Button {
+              anchors.right: parent.right
+              anchors.verticalCenter: parent.verticalCenter
+              visible: root.hostWidget && root.hostWidget.gitManaged
+              text: root.hostWidget && root.hostWidget.updateAvailable ? "Update" : "Check now"
+              bordered: true
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+              onClicked: {
+                if (!root.hostWidget) return
+                // The update opens a terminal showing the diff before anything
+                // is pulled, so the panel gets out of the way.
+                if (root.hostWidget.updateAvailable) { root.hostWidget.runUpdate(); root.requestClose() }
+                else root.hostWidget.checkForUpdate()
+              }
+            }
+          }
+
+          Text {
+            width: parent.width
+            wrapMode: Text.WordWrap
+            visible: root.hostWidget !== null && root.hostWidget.updateAvailable
+            text: "Updating opens a terminal showing what changed. Restart the shell afterwards to load it."
+            color: Qt.darker(root.foreground, 1.5)
+            font.family: root.fontFamily
+            font.pixelSize: Style.font.caption
           }
         }
 
