@@ -288,10 +288,47 @@ BarWidget {
   // out of the fetched ref, so the UI can name the version on offer.
   readonly property bool updateChecks: root.setting("updateChecks", true) !== false
   property string installedVersion: ""
-  property string updateVersion: ""
+  // What origin publishes. Deliberately distinct from installedVersion (the
+  // working-tree manifest -- what is actually running). Treating "the remote ref
+  // differs" as "an update exists" is what made an older published version show
+  // up as an available update whenever a checkout was ahead of origin.
+  property string remoteVersion: ""
   property bool gitManaged: true
   property bool checking: false
-  readonly property bool updateAvailable: root.updateVersion !== ""
+
+  // Component-wise numeric compare; null when either side is not plain dotted
+  // digits, so a prerelease suffix or a hand-edited manifest can never be read
+  // as newer.
+  //
+  // Both strings are validated up front rather than per component: comparing as
+  // it goes returns on the first difference, so a suffix sitting past that point
+  // would slip through unchecked.
+  function compareVersions(a, b) {
+    var plain = /^\d+(\.\d+)*$/
+    if (!plain.test(String(a)) || !plain.test(String(b))) return null
+    var pa = String(a).split(".")
+    var pb = String(b).split(".")
+    var count = Math.max(pa.length, pb.length)
+    for (var i = 0; i < count; i++) {
+      var dl = i < pa.length ? parseInt(pa[i], 10) : 0
+      var dr = i < pb.length ? parseInt(pb[i], 10) : 0
+      if (dl !== dr) return dl - dr
+    }
+    return 0
+  }
+
+  readonly property var versionDelta: {
+    if (root.remoteVersion === "" || root.installedVersion === "") return null
+    return root.compareVersions(root.remoteVersion, root.installedVersion)
+  }
+
+  // Only a strictly newer published version counts. Missing an update costs a
+  // delayed upgrade; a false one offers to downgrade you.
+  readonly property bool updateAvailable: root.versionDelta !== null && root.versionDelta > 0
+  readonly property bool installedAhead: root.versionDelta !== null && root.versionDelta < 0
+
+  // Kept so Panel.qml and the gear tooltip need no change.
+  readonly property string updateVersion: root.updateAvailable ? root.remoteVersion : ""
 
   // A bar widget is instantiated once per monitor. Without this, a two-screen
   // setup would fetch twice on every tick.
@@ -311,7 +348,7 @@ BarWidget {
     var out = String(text || "").trim()
     root.checking = false
     root.gitManaged = out !== "NOGIT"
-    root.updateVersion = (out === "NOGIT" || out === "") ? "" : out
+    root.remoteVersion = (out === "NOGIT" || out === "") ? "" : out
   }
 
   function runUpdate() {
@@ -330,8 +367,9 @@ BarWidget {
       + "d=\"$HOME/.config/omarchy/plugins/" + root.moduleName + "\"\n"
       + "[ -d \"$d/.git\" ] || { echo NOGIT; exit 0; }\n"
       // timeout so a dead network or a credential prompt can never wedge this.
-      + "timeout 20 git -C \"$d\" fetch --quiet origin HEAD 2>/dev/null || exit 0\n"
-      + "[ \"$(git -C \"$d\" rev-parse HEAD)\" = \"$(git -C \"$d\" rev-parse FETCH_HEAD)\" ] && exit 0\n"
+      // --no-tags: fetched tags add entries to FETCH_HEAD, and a bare
+      // `rev-parse FETCH_HEAD` would resolve to whichever landed first.
+      + "timeout 20 git -C \"$d\" fetch --no-tags --quiet origin HEAD 2>/dev/null || exit 0\n"
       + "git -C \"$d\" show FETCH_HEAD:manifest.json 2>/dev/null | grep -m1 '\"version\"' | cut -d'\"' -f4\n"]
     stdout: StdioCollector {
       waitForEnd: true

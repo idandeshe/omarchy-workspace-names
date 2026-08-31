@@ -115,6 +115,11 @@ show a diff of the changes before touching anything." The CLI validates the
 result and rolls back automatically if it fails. Restart the shell afterwards to
 load the new code.
 
+An update is offered only when the published version is **strictly newer** than
+the installed one. A checkout that is ahead of the published release — say while
+you are working on the plugin — is reported as such rather than being offered a
+downgrade.
+
 **Network use.** To check, the plugin runs `git fetch` against its own
 repository at shell start and every six hours. Nothing is sent or collected — it
 is the same fetch `omarchy plugin update` performs, and the comparison is

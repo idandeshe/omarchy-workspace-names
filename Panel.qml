@@ -481,6 +481,7 @@ Panel {
                   if (!root.hostWidget.gitManaged) return "installed manually — not updatable"
                   if (root.hostWidget.checking) return "checking…"
                   if (root.hostWidget.updateAvailable) return root.hostWidget.updateVersion + " available"
+                  if (root.hostWidget.installedAhead) return "ahead of published " + root.hostWidget.remoteVersion
                   if (!root.hostWidget.updateChecks) return "update checks off"
                   return "up to date"
                 }
