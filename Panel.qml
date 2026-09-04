@@ -280,6 +280,8 @@ Panel {
               readonly property string assigned: root.draftColor(entry.wsId)
               readonly property bool paletteOpen: root.paletteRowId === entry.wsId
               readonly property bool changed: root.isDirtyRow(entry.wsId)
+              readonly property color paint: entry.assigned !== "" ? entry.assigned
+                : (root.hostWidget ? root.hostWidget.baseColor : Color.accent)
 
               width: parent.width
               spacing: Style.space(4)
@@ -288,83 +290,137 @@ Panel {
 
               Component.onCompleted: entry.reset()
 
-              Row {
-                spacing: Style.space(8)
+              Item {
+                width: parent.width
                 height: Style.space(30)
 
-                Text {
-                  width: Style.space(14)
-                  anchors.verticalCenter: parent.verticalCenter
-                  horizontalAlignment: Text.AlignRight
-                  // Workspace 10 sits under the 0 key, so label it the way the
-                  // keyboard does rather than the way Hyprland numbers it.
-                  text: entry.wsId === 10 ? "0" : String(entry.wsId)
-                  color: entry.focusedWorkspace ? root.foreground : Qt.darker(root.foreground, 1.5)
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.body
-                  font.bold: entry.focusedWorkspace
+                // "You are here": the focused workspace's row carries the same
+                // tinted pill the bar chips use, so the editor and the bar
+                // agree about state at a glance.
+                Rectangle {
+                  anchors.fill: parent
+                  anchors.leftMargin: -Style.space(4)
+                  anchors.rightMargin: -Style.space(4)
+                  visible: entry.focusedWorkspace
+                  radius: Math.min(Style.cornerRadius, height / 2)
+                  color: Util.alpha(entry.paint, 0.10)
+                  border.width: Math.max(1, Style.space(1))
+                  border.color: Util.alpha(entry.paint, 0.30)
                 }
 
-                // Assigned colour, and the handle that opens the palette.
-                // Hollow when the workspace has no colour of its own.
-                Rectangle {
-                  width: Style.space(14)
-                  height: Style.space(14)
-                  radius: height / 2
+                // Every other row is a place you could go: the trailing arrow
+                // and the number cell both switch to it. The focused row shows
+                // the same marker glyph as the bar's pips instead.
+                Item {
+                  anchors.right: parent.right
                   anchors.verticalCenter: parent.verticalCenter
-                  color: entry.assigned !== "" ? entry.assigned : "transparent"
-                  border.width: Math.max(1, Style.space(1))
-                  border.color: entry.assigned !== "" ? Qt.lighter(entry.assigned, 1.3)
-                                                      : Qt.darker(root.foreground, 1.5)
-                  opacity: entry.paletteOpen || swatchMouse.containsMouse ? 1 : 0.8
+                  width: Style.space(22)
+                  height: Style.space(22)
+
+                  Text {
+                    anchors.centerIn: parent
+                    text: entry.focusedWorkspace ? "\uDB85\uDCFB" : "\u25B8"
+                    color: entry.focusedWorkspace ? entry.paint
+                      : (goMouse.containsMouse ? root.foreground : Qt.darker(root.foreground, 1.5))
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.body
+                  }
 
                   MouseArea {
-                    id: swatchMouse
+                    id: goMouse
                     anchors.fill: parent
+                    enabled: !entry.focusedWorkspace
                     hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.togglePalette(entry.wsId)
+                    cursorShape: entry.focusedWorkspace ? Qt.ArrowCursor : Qt.PointingHandCursor
+                    onClicked: if (root.hostWidget) root.hostWidget.focusWorkspace(entry.wsId)
                   }
                 }
 
-                TextField {
-                  id: field
-                  width: Style.space(250)
-                  anchors.verticalCenter: parent.verticalCenter
-                  verticalPadding: Style.space(3)
-                  placeholderText: "unnamed"
-                  foreground: root.foreground
-                  font.family: root.fontFamily
+                  Row {
+                  spacing: Style.space(8)
+                  height: Style.space(30)
 
-                  onTextChanged: root.setDraftName(entry.wsId, field.text)
+                  Text {
+                    width: Style.space(14)
+                    anchors.verticalCenter: parent.verticalCenter
+                    horizontalAlignment: Text.AlignRight
+                    // Workspace 10 sits under the 0 key, so label it the way the
+                    // keyboard does rather than the way Hyprland numbers it.
+                    text: entry.wsId === 10 ? "0" : String(entry.wsId)
+                    color: entry.focusedWorkspace ? root.foreground : Qt.darker(root.foreground, 1.5)
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.body
+                    font.bold: entry.focusedWorkspace
 
-                  onActiveFocusChanged: {
-                    if (activeFocus) root.editingId = entry.wsId
-                    else if (root.editingId === entry.wsId) root.editingId = 0
-                  }
-
-                  Keys.onPressed: function(event) {
-                    // Enter and Esc only move focus now -- Save is what commits.
-                    // Esc puts the row back to its last saved value.
-                    if (event.key === Qt.Key_Escape) {
-                      field.text = root.hostWidget ? root.hostWidget.nameFor(entry.wsId) : ""
-                      keyCatcher.forceActiveFocus()
-                      event.accepted = true
-                    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                      keyCatcher.forceActiveFocus()
-                      event.accepted = true
+                    MouseArea {
+                      anchors.fill: parent
+                      enabled: !entry.focusedWorkspace
+                      cursorShape: entry.focusedWorkspace ? Qt.ArrowCursor : Qt.PointingHandCursor
+                      onClicked: if (root.hostWidget) root.hostWidget.focusWorkspace(entry.wsId)
                     }
                   }
-                }
 
-                // Unsaved-change marker for this row.
-                Rectangle {
-                  width: Style.space(6)
-                  height: Style.space(6)
-                  radius: height / 2
-                  anchors.verticalCenter: parent.verticalCenter
-                  visible: entry.changed
-                  color: root.bar ? root.bar.urgent : Color.urgent
+                  // Assigned colour, and the handle that opens the palette.
+                  // Hollow when the workspace has no colour of its own.
+                  Rectangle {
+                    width: Style.space(14)
+                    height: Style.space(14)
+                    radius: height / 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: entry.assigned !== "" ? entry.assigned : "transparent"
+                    border.width: Math.max(1, Style.space(1))
+                    border.color: entry.assigned !== "" ? Qt.lighter(entry.assigned, 1.3)
+                                                        : Qt.darker(root.foreground, 1.5)
+                    opacity: entry.paletteOpen || swatchMouse.containsMouse ? 1 : 0.8
+
+                    MouseArea {
+                      id: swatchMouse
+                      anchors.fill: parent
+                      hoverEnabled: true
+                      cursorShape: Qt.PointingHandCursor
+                      onClicked: root.togglePalette(entry.wsId)
+                    }
+                  }
+
+                  TextField {
+                    id: field
+                    width: Style.space(250)
+                    anchors.verticalCenter: parent.verticalCenter
+                    verticalPadding: Style.space(3)
+                    placeholderText: "unnamed"
+                    foreground: root.foreground
+                    font.family: root.fontFamily
+
+                    onTextChanged: root.setDraftName(entry.wsId, field.text)
+
+                    onActiveFocusChanged: {
+                      if (activeFocus) root.editingId = entry.wsId
+                      else if (root.editingId === entry.wsId) root.editingId = 0
+                    }
+
+                    Keys.onPressed: function(event) {
+                      // Enter and Esc only move focus now -- Save is what commits.
+                      // Esc puts the row back to its last saved value.
+                      if (event.key === Qt.Key_Escape) {
+                        field.text = root.hostWidget ? root.hostWidget.nameFor(entry.wsId) : ""
+                        keyCatcher.forceActiveFocus()
+                        event.accepted = true
+                      } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                        keyCatcher.forceActiveFocus()
+                        event.accepted = true
+                      }
+                    }
+                  }
+
+                  // Unsaved-change marker for this row.
+                  Rectangle {
+                    width: Style.space(6)
+                    height: Style.space(6)
+                    radius: height / 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: entry.changed
+                    color: root.bar ? root.bar.urgent : Color.urgent
+                  }
                 }
               }
 
