@@ -200,6 +200,7 @@ BarWidget {
   }
 
   readonly property bool alwaysShowNames: root.setting("alwaysShowNames", false) === true
+  readonly property bool switchOsd: root.setting("switchOsd", false) === true
 
   // A vertical bar has no room for a row, and with nothing named there would be
   // no chips at all -- both fall back to the single chip, which also keeps the
@@ -218,6 +219,31 @@ BarWidget {
   }
 
   function setAlwaysShowNames(value) { root.setSetting("alwaysShowNames", value === true) }
+  function setSwitchOsd(value) { root.setSetting("switchOsd", value === true) }
+
+  // ---- Switch OSD ----------------------------------------------------------
+  // A workspace switch flashes the new workspace's name top-center, then
+  // retires -- only when that workspace actually carries a name, and gated to
+  // one widget instance so a multi-monitor bar doesn't stack popups.
+  property int _osdSeenId: 0
+
+  onFocusedIdChanged: {
+    var previous = root._osdSeenId
+    root._osdSeenId = root.focusedId
+    // The first observation after load is a baseline, not a switch.
+    if (previous === 0 || root.focusedId < 1) return
+    if (!root.switchOsd || !root.checkLeader || !osdLoader.item) return
+    var label = root.nameFor(root.focusedId)
+    if (label === "") return
+    var assigned = root.colorFor(root.focusedId)
+    osdLoader.item.show(label, assigned !== "" ? assigned : root.baseColor)
+  }
+
+  Loader {
+    id: osdLoader
+    active: root.switchOsd && root.checkLeader
+    sourceComponent: SwitchOsd {}
+  }
   function setUpdateChecks(value) { root.setSetting("updateChecks", value === true) }
 
   // Same dispatcher omarchy.workspaces uses for its pips.

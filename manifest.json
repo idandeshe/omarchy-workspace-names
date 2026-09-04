@@ -21,6 +21,7 @@
     "defaults": {
       "color": "",
       "alwaysShowNames": false,
+      "switchOsd": false,
       "updateChecks": true
     },
     "schema": [
@@ -35,6 +36,12 @@
         "type": "boolean",
         "label": "Always show names",
         "description": "Show every named workspace in the bar, not just the current one."
+      },
+      {
+        "key": "switchOsd",
+        "type": "boolean",
+        "label": "Show name on switch",
+        "description": "Flash the workspace's name top-center for a moment when you switch to a workspace that has one."
       },
       {
         "key": "updateChecks",

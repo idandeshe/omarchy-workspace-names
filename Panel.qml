@@ -446,6 +446,16 @@ Panel {
 
           Toggle {
             width: parent.width
+            label: "Show name on switch"
+            description: "Flash the workspace's name top-center for a moment when you switch to a workspace that has one."
+            checked: root.hostWidget ? root.hostWidget.switchOsd : false
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+            onClicked: if (root.hostWidget) root.hostWidget.setSwitchOsd(!root.hostWidget.switchOsd)
+          }
+
+          Toggle {
+            width: parent.width
             label: "Check for updates"
             description: "Fetch this plugin's repository at startup and every six hours to see if a newer version exists."
             checked: root.hostWidget ? root.hostWidget.updateChecks : true

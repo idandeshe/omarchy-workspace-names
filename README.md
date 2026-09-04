@@ -62,6 +62,12 @@ Move it with `omarchy bar move idan.workspace-names --section left`, or edit
 
 The gear in the editor's header opens the settings view; the chevron goes back.
 
+**Show name on switch** — when you land on a workspace that has a name, the
+name flashes top-center for a moment (in that workspace's colour, on the same
+tinted-pill styling as the bar chips) and then retires. Workspaces without a
+name stay silent, and the overlay never takes input — clicks pass straight
+through to whatever is under it. Off by default.
+
 **Always show names** — instead of only the workspace you are on, the bar shows
 a chip for **every named workspace**. Then:
 
