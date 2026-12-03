@@ -10,6 +10,10 @@ Item {
 
   property var bar: null
   property int wsId: 0
+  // What the number keys call it: Hyprland numbers each monitor's workspaces
+  // in a block of ten, so workspace 13 is the second monitor's 3.
+  readonly property int slot: root.wsId > 0 ? (root.wsId - 1) % 10 + 1 : 0
+  readonly property string slotLabel: root.slot === 10 ? "0" : String(root.slot)
   property string label: ""
   // "" when the workspace has no colour of its own.
   property string assigned: ""
@@ -45,8 +49,8 @@ Item {
     // gets its recede from the root opacity above.
     dimmed: !root.hasLabel && root.assigned === ""
     tooltipText: root.hasLabel
-      ? (root.focused ? "Workspace " + root.wsId + ": " + root.label
-                      : "Switch to workspace " + root.wsId + ": " + root.label)
+      ? (root.focused ? "Workspace " + root.slotLabel + ": " + root.label
+                      : "Switch to workspace " + root.slotLabel + ": " + root.label)
       : "Name this workspace"
     horizontalMargin: 7.5
 

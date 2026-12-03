@@ -30,6 +30,26 @@ Panel {
   property int paletteRowId: 0
 
   property string view: "names"      // "names" | "settings"
+
+  // Which monitor's ten workspaces the names view is editing, as its block
+  // (0 = ids 1-10, 1 = ids 11-20, ...). Opens on the bar's own monitor. The
+  // draft spans every monitor, so switching here loses nothing and Save
+  // commits them all at once.
+  property int editBlock: 0
+  onEditBlockChanged: {
+    root.editingId = 0
+    root.paletteRowId = 0
+    root.syncFields()
+  }
+
+  // Plugged-in monitors as [{ name, block }], in block order.
+  readonly property var monitors: {
+    var list = []
+    var blocks = root.hostWidget ? root.hostWidget.blocks : {}
+    for (var name in blocks) list.push({ name: name, block: blocks[name] })
+    list.sort(function(left, right) { return left.block - right.block })
+    return list
+  }
   property bool confirmOpen: false
 
   readonly property color foreground: bar ? bar.foreground : Color.foreground
@@ -49,12 +69,20 @@ Panel {
     return value === undefined || value === null ? "" : String(value)
   }
 
+  // Every id either side knows about, across all monitors.
   readonly property var dirtyIds: {
     var ids = []
     if (!root.hostWidget) return ids
-    for (var id = 1; id <= 10; id++) {
-      if (root.draftName(id) !== root.hostWidget.nameFor(id)) { ids.push(id); continue }
-      if (root.draftColor(id) !== root.hostWidget.colorFor(id)) ids.push(id)
+    var seen = {}
+    var maps = [root.draftNames, root.draftColors, root.hostWidget.names, root.hostWidget.colors]
+    for (var m = 0; m < maps.length; m++) {
+      for (var key in maps[m]) {
+        var id = parseInt(key, 10)
+        if (!(id > 0) || seen[id]) continue
+        seen[id] = true
+        if (root.draftName(id) !== root.hostWidget.nameFor(id)
+            || root.draftColor(id) !== root.hostWidget.colorFor(id)) ids.push(id)
+      }
     }
     return ids
   }
@@ -68,12 +96,8 @@ Panel {
     var names = {}
     var colors = {}
     if (root.hostWidget) {
-      for (var id = 1; id <= 10; id++) {
-        var name = root.hostWidget.nameFor(id)
-        var color = root.hostWidget.colorFor(id)
-        if (name !== "") names[String(id)] = name
-        if (color !== "") colors[String(id)] = color
-      }
+      for (var nameKey in root.hostWidget.names) names[nameKey] = root.hostWidget.names[nameKey]
+      for (var colorKey in root.hostWidget.colors) colors[colorKey] = root.hostWidget.colors[colorKey]
     }
     root.draftNames = names
     root.draftColors = colors
@@ -114,6 +138,7 @@ Panel {
     // The palette is read from the theme's colors.toml without a file watch,
     // so refresh it here in case the theme changed since the last open.
     if (root.hostWidget) root.hostWidget.reloadPalette()
+    if (root.hostWidget) root.editBlock = root.hostWidget.block
     root.seedDraft()
   }
 
@@ -266,6 +291,29 @@ Panel {
           spacing: Style.space(4)
           visible: root.view === "names"
 
+          // One tab per monitor; hidden with a single screen, where there is
+          // nothing to choose.
+          Row {
+            visible: root.monitors.length > 1
+            spacing: Style.space(4)
+            height: visible ? Style.space(26) : 0
+
+            Repeater {
+              model: root.monitors
+
+              WidgetButton {
+                required property var modelData
+                readonly property bool current: modelData.block === root.editBlock
+                bar: root.bar
+                text: modelData.name + (root.hostWidget && modelData.block === root.hostWidget.block ? " •" : "")
+                foreground: current ? root.foreground : Qt.darker(root.foreground, 1.5)
+                tooltipText: "Name " + modelData.name + "'s workspaces"
+                horizontalMargin: 6
+                onPressed: function(b) { root.editBlock = modelData.block }
+              }
+            }
+          }
+
           Repeater {
             id: rows
             model: 10
@@ -275,7 +323,8 @@ Panel {
             Column {
               id: entry
               required property int index
-              readonly property int wsId: index + 1
+              readonly property int slot: index + 1
+          readonly property int wsId: root.editBlock * 10 + entry.slot
               readonly property bool focusedWorkspace: root.hostWidget && root.hostWidget.focusedId === entry.wsId
               readonly property string assigned: root.draftColor(entry.wsId)
               readonly property bool paletteOpen: root.paletteRowId === entry.wsId
@@ -287,6 +336,7 @@ Panel {
               function reset() { field.text = root.draftName(entry.wsId) }
 
               Component.onCompleted: entry.reset()
+              onWsIdChanged: entry.reset()
 
               Row {
                 spacing: Style.space(8)
@@ -298,7 +348,7 @@ Panel {
                   horizontalAlignment: Text.AlignRight
                   // Workspace 10 sits under the 0 key, so label it the way the
                   // keyboard does rather than the way Hyprland numbers it.
-                  text: entry.wsId === 10 ? "0" : String(entry.wsId)
+                  text: entry.slot === 10 ? "0" : String(entry.slot)
                   color: entry.focusedWorkspace ? root.foreground : Qt.darker(root.foreground, 1.5)
                   font.family: root.fontFamily
                   font.pixelSize: Style.font.body

@@ -11,6 +11,22 @@ before — only the displayed name changes. Hyprland forgets those names on
 restart, so this plugin keeps a small JSON store and reconciles Hyprland
 against it.
 
+### Multiple monitors
+
+Since Omarchy 4.5 every monitor has its own workspaces 1–10, and so does every
+monitor's set of names: workspace 3 can be "Mail" on one screen and "Build" on
+the other. Each bar shows its own monitor's names, clicking a name switches that
+monitor the way `SUPER+N` does, and the editor has a tab per monitor. With
+"Always show names" on, the bar lists only the named workspaces that are open;
+a name for an empty slot stays saved and shows up again once you open it.
+A name travels with its workspace: swap the two screens (for example with
+Hyprland's `swap_monitors`) and each bar shows the names that are now on it.
+
+Names follow the physical monitor rather than the port it is plugged into.
+Under the hood they are stored against Hyprland's global workspace id, which
+Omarchy numbers in a block of ten per monitor (1–10, 11–20, …), so a store
+written by an older version keeps its names on the first monitor.
+
 ## Install
 
 ```bash
@@ -36,7 +52,7 @@ Move it with `omarchy bar move idan.workspace-names --section left`, or edit
 
 ## Requirements
 
-- Omarchy with the Quickshell-based shell (`omarchy-shell`)
+- Omarchy 4.5 or later, with the Quickshell-based shell (`omarchy-shell`)
 - Hyprland with the Lua dispatch API — verify with:
 
   ```bash
@@ -158,7 +174,7 @@ on every change to the workspace set — a name declared for an empty slot is
 applied the moment that slot is first opened. A workspace with no entry is
 renamed back to its own id, which is Hyprland's default.
 
-Special workspaces (scratchpad) and ids outside 1–10 are left alone. Colours
+Special workspaces (scratchpad) and ids outside 1–100 (ten monitors' worth) are left alone. Colours
 are display-only and never reach Hyprland, which has no notion of a workspace
 colour.
 

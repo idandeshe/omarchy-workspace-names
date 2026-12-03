@@ -21,6 +21,63 @@ BarWidget {
   property var colors: ({})
   readonly property string storePath: Quickshell.env("HOME") + "/.config/omarchy/workspace-names.json"
 
+  // ---- Per-monitor workspaces ----------------------------------------------
+  // Since Omarchy 4.5 every monitor has workspaces 1-10 of its own, which
+  // Hyprland numbers in a block of ten per physical monitor: 1-10, 11-20, and
+  // so on (default/hypr/monitor-workspaces.lua). A block follows the monitor's
+  // make, model and serial across replugs, so a global Hyprland id already
+  // means "this slot on this monitor" -- names are keyed by it, and a v2 file's
+  // 1-10 keys land on the first monitor's block unchanged.
+  //
+  // Detection mirrors the stock omarchy.workspaces widget, so the two cannot
+  // disagree about which block a bar belongs to.
+  readonly property int slots: 10
+  // Ten monitors' worth of blocks; anything beyond that is not a workspace the
+  // number keys can reach.
+  readonly property int maxId: 100
+
+  readonly property var monitor: {
+    var window = root.QsWindow.window
+    var screen = window ? window.screen : null
+    return screen ? Hyprland.monitorFor(screen) : Hyprland.focusedMonitor
+  }
+  readonly property string monitorName: root.monitor ? root.monitor.name : ""
+
+  // Connector -> block, from the file Hyprland keeps them in.
+  property var blocks: ({})
+
+  function readBlocks(text) {
+    var next = {}
+    var lines = String(text || "").split("\n")
+    for (var i = 0; i < lines.length; i++) {
+      var fields = lines[i].split("\t")
+      if (fields.length >= 3 && fields[1] !== "") next[fields[1]] = parseInt(fields[0], 10)
+    }
+    root.blocks = next
+  }
+
+  FileView {
+    path: (Quickshell.env("XDG_STATE_HOME") || Quickshell.env("HOME") + "/.local/state") + "/omarchy/monitor-workspaces"
+    watchChanges: true
+    printErrors: false
+    onFileChanged: reload()
+    onLoaded: root.readBlocks(text())
+    onLoadFailed: root.readBlocks("")
+  }
+
+  function blockOf(id) { return Math.floor((id - 1) / root.slots) }
+  function slotOf(id) { return (id - 1) % root.slots + 1 }
+  function validId(id) { return id >= 1 && id <= root.maxId }
+
+  // Until Hyprland has written the file, the workspace a monitor shows is in
+  // its own block.
+  readonly property int block: {
+    var block = root.blocks[root.monitorName]
+    if (block !== undefined) return block
+    var active = root.monitor && root.monitor.activeWorkspace ? root.monitor.activeWorkspace.id : -1
+    return active > 0 ? root.blockOf(active) : 0
+  }
+
   function nameFor(id) {
     var value = names[String(id)]
     return value === undefined || value === null ? "" : String(value)
@@ -67,13 +124,13 @@ BarWidget {
       for (var key in names) {
         var id = parseInt(key, 10)
         var label = root.sanitize(names[key])
-        if (id >= 1 && id <= 10 && label !== "") nextNames[String(id)] = label
+        if (root.validId(id) && label !== "") nextNames[String(id)] = label
       }
       var colors = parsed && parsed.colors ? parsed.colors : {}
       for (var colorKey in colors) {
         var colorId = parseInt(colorKey, 10)
         var hex = root.sanitizeColor(colors[colorKey])
-        if (colorId >= 1 && colorId <= 10 && hex !== "") nextColors[String(colorId)] = hex
+        if (root.validId(colorId) && hex !== "") nextColors[String(colorId)] = hex
       }
     } catch (e) {
       // A hand-edit mid-save reads as truncated JSON; keep the last good maps
@@ -82,6 +139,7 @@ BarWidget {
     }
     root.names = nextNames
     root.colors = nextColors
+    root.storeLoaded = true
     root.applyAll()
   }
 
@@ -138,19 +196,36 @@ BarWidget {
   // declared for an empty slot has to be re-applied when that slot is first
   // opened -- hence reconciling on every change to the workspace set rather
   // than only on save.
+  //
+  // Two startup traps, both seen on a shell restart:
+  // - The bar and the workspace list are ready before the store has been read.
+  //   Reconciling then would treat every workspace as unnamed and rename it to
+  //   its bare id, so nothing is touched until the store has loaded once.
+  // - Quickshell's first view of workspace names can be stale -- it reported
+  //   the old names for workspaces Hyprland had already reset to ids -- so
+  //   `ws.name` alone cannot decide that a rename is unnecessary. `applied`
+  //   records what this instance last sent per id; an id it has never sent is
+  //   renamed regardless, which makes the first reconcile a full one.
+  property bool storeLoaded: false
+  property var applied: ({})
+
   function applyAll() {
-    if (!root.bar) return
+    // One bar per monitor, each seeing every workspace: let one of them rename.
+    if (!root.bar || !root.checkLeader || !root.storeLoaded) return
     var values = Hyprland.workspaces.values
     for (var i = 0; i < values.length; i++) {
       var ws = values[i]
       // Skip special/scratchpad workspaces (negative ids) and anything outside
-      // the range the number keys reach -- this plugin does not own those.
-      if (!ws || ws.id < 1 || ws.id > 10) continue
+      // the blocks the number keys reach -- this plugin does not own those.
+      if (!ws || !root.validId(ws.id)) continue
       // Hyprland names a fresh workspace after its own id, so that string is
       // also what "no name" reverts to.
       var desired = root.nameFor(ws.id)
       if (desired === "") desired = String(ws.id)
-      if (ws.name !== desired) root.rename(ws.id, desired)
+      if (ws.name !== desired || root.applied[ws.id] !== desired) {
+        root.rename(ws.id, desired)
+        root.applied[ws.id] = desired
+      }
     }
   }
 
@@ -163,6 +238,8 @@ BarWidget {
     root.bar.run("hyprctl dispatch " + Util.shellQuote(lua))
   }
 
+  onCheckLeaderChanged: root.applyAll()
+
   onBarChanged: {
     root.injectPanel()
     root.applyAll()
@@ -174,7 +251,9 @@ BarWidget {
   }
 
   // ---- Label ---------------------------------------------------------------
-  readonly property int focusedId: Hyprland.focusedWorkspace ? Hyprland.focusedWorkspace.id : 0
+  // The workspace this bar's monitor shows, whichever monitor has focus -- each
+  // bar captions its own screen.
+  readonly property int focusedId: root.monitor && root.monitor.activeWorkspace ? root.monitor.activeWorkspace.id : 0
   readonly property string focusedLabel: root.nameFor(root.focusedId)
 
   readonly property string focusedColor: root.colorFor(root.focusedId)
@@ -187,16 +266,39 @@ BarWidget {
     return custom !== "" ? custom : Color.accent
   }
 
-  // Ids that actually carry a name, in workspace order. The always-show row is
-  // built from this, so it grows and shrinks as you name things.
+  // The named workspaces that are on this bar's screen right now: first the
+  // ones from this monitor's own block, in workspace order. The always-show row
+  // is built from this, so it grows and shrinks as you name things and as
+  // workspaces open, close and move. A name for an empty slot stays saved but
+  // off the bar until that slot is opened; Hyprland keeps the focused workspace
+  // alive even when it is empty, so the one you are on always shows.
+  //
+  // A name travels with its workspace: after SUPER+TAB (swap_monitors) or a
+  // move to the other screen, it leaves this bar and shows on the other one.
+  //
+  // After them come named guests: workspaces from another monitor's block that
+  // sit on this one (swapped or moved here, left over from an unplug, or from
+  // before Omarchy went per-monitor) -- the same order the stock workspace pips
+  // use.
   readonly property var namedIds: {
-    var ids = []
+    var own = []
+    var guests = []
+    var here = {}
+    var values = Hyprland.workspaces.values
+    for (var i = 0; i < values.length; i++) {
+      var ws = values[i]
+      if (ws && ws.monitor && ws.monitor.name === root.monitorName) here[ws.id] = true
+    }
     for (var key in root.names) {
       var id = parseInt(key, 10)
-      if (id >= 1 && id <= 10) ids.push(id)
+      if (!root.validId(id) || !here[id]) continue
+      if (root.blockOf(id) === root.block) own.push(id)
+      else guests.push(id)
     }
-    ids.sort(function(left, right) { return left - right })
-    return ids
+    var byId = function(left, right) { return left - right }
+    own.sort(byId)
+    guests.sort(byId)
+    return own.concat(guests)
   }
 
   readonly property bool alwaysShowNames: root.setting("alwaysShowNames", false) === true
@@ -220,10 +322,15 @@ BarWidget {
   function setAlwaysShowNames(value) { root.setSetting("alwaysShowNames", value === true) }
   function setUpdateChecks(value) { root.setSetting("updateChecks", value === true) }
 
-  // Same dispatcher omarchy.workspaces uses for its pips.
+  // Same dispatch omarchy.workspaces uses for its pips: a slot on this bar's
+  // monitor goes through Omarchy's per-monitor focus, which is what Super + N
+  // runs; anything else is focused by its Hyprland id.
   function focusWorkspace(id) {
     if (!root.bar) return
-    root.bar.run("hyprctl dispatch " + Util.shellQuote("hl.dsp.focus({ workspace = \"" + id + "\" })"))
+    var expression = root.blockOf(id) === root.block && root.monitorName !== ""
+      ? "o.workspaces.focus(" + root.slotOf(id) + ", " + root.luaString(root.monitorName) + ")"
+      : "hl.dsp.focus({ workspace = \"" + id + "\" })"
+    root.bar.run("hyprctl dispatch " + Util.shellQuote(expression))
   }
 
   // ---- Placement -----------------------------------------------------------

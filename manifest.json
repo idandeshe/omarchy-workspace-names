@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "idan.workspace-names",
   "name": "Workspace names",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "author": "Idan Deshe",
   "license": "MIT",
   "description": "Name and colour your workspaces, and see them in the bar",
