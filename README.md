@@ -97,6 +97,17 @@ The setting is stored on the widget's entry in `~/.config/omarchy/shell.json`
 (`"alwaysShowNames": true`), written through Omarchy's own API when you toggle
 it — the same way the built-in clock and power widgets persist theirs.
 
+**Show name on switch** (off by default) — when you switch to a workspace that
+has a name, the name shows for about a second at the top of that screen, in the
+workspace's colour. It appears only on the screen you switched on, and stays
+quiet for unnamed workspaces and for workspaces that only moved between screens
+(such as a `swap_monitors` keybinding). It never takes a click or the keyboard.
+Stored as `"switchFlash"`.
+
+**Mark current workspace in editor** (on by default) — in the editor, the row of
+the workspace that is on screen gets a soft tint in its colour. Each monitor's
+tab marks the workspace on that monitor. Stored as `"editorMarker"`.
+
 ## Colours
 
 Per-workspace colours fall back to a widget-level `color`, and then to the

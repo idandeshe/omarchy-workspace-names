@@ -50,6 +50,18 @@ Panel {
     list.sort(function(left, right) { return left.block - right.block })
     return list
   }
+  // The workspace showing on the monitor whose tab is open; the editor marks
+  // its row. A monitor showing a workspace from another block marks nothing
+  // here, because that row is not on this tab. One monitor, or blocks not
+  // known yet: fall back to the bar's own monitor.
+  readonly property int editActiveId: {
+    if (!root.hostWidget) return 0
+    for (var i = 0; i < root.monitors.length; i++) {
+      if (root.monitors[i].block === root.editBlock) return root.hostWidget.activeIdOn(root.monitors[i].name)
+    }
+    return root.hostWidget.focusedId
+  }
+
   property bool confirmOpen: false
 
   readonly property color foreground: bar ? bar.foreground : Color.foreground
@@ -325,7 +337,12 @@ Panel {
               required property int index
               readonly property int slot: index + 1
           readonly property int wsId: root.editBlock * 10 + entry.slot
-              readonly property bool focusedWorkspace: root.hostWidget && root.hostWidget.focusedId === entry.wsId
+              readonly property bool focusedWorkspace: root.editActiveId === entry.wsId
+              // "You are here": the on-screen row gets the bar chips' tint, in
+              // its own colour, else the widget's fallback colour.
+              readonly property bool marked: entry.focusedWorkspace && root.hostWidget !== null && root.hostWidget.editorMarker
+              readonly property color paint: entry.assigned !== "" ? entry.assigned
+                : (root.hostWidget ? root.hostWidget.baseColor : Color.accent)
               readonly property string assigned: root.draftColor(entry.wsId)
               readonly property bool paletteOpen: root.paletteRowId === entry.wsId
               readonly property bool changed: root.isDirtyRow(entry.wsId)
@@ -338,83 +355,100 @@ Panel {
               Component.onCompleted: entry.reset()
               onWsIdChanged: entry.reset()
 
-              Row {
-                spacing: Style.space(8)
-                height: Style.space(30)
+              Item {
+                width: parent.width
+                height: rowLine.height
 
-                Text {
-                  width: Style.space(14)
-                  anchors.verticalCenter: parent.verticalCenter
-                  horizontalAlignment: Text.AlignRight
-                  // Workspace 10 sits under the 0 key, so label it the way the
-                  // keyboard does rather than the way Hyprland numbers it.
-                  text: entry.slot === 10 ? "0" : String(entry.slot)
-                  color: entry.focusedWorkspace ? root.foreground : Qt.darker(root.foreground, 1.5)
-                  font.family: root.fontFamily
-                  font.pixelSize: Style.font.body
-                  font.bold: entry.focusedWorkspace
-                }
-
-                // Assigned colour, and the handle that opens the palette.
-                // Hollow when the workspace has no colour of its own.
                 Rectangle {
-                  width: Style.space(14)
-                  height: Style.space(14)
-                  radius: height / 2
-                  anchors.verticalCenter: parent.verticalCenter
-                  color: entry.assigned !== "" ? entry.assigned : "transparent"
+                  anchors.fill: parent
+                  anchors.leftMargin: -Style.space(4)
+                  anchors.rightMargin: -Style.space(4)
+                  visible: entry.marked
+                  radius: Math.min(Style.cornerRadius, height / 2)
+                  color: Util.alpha(entry.paint, 0.12)
                   border.width: Math.max(1, Style.space(1))
-                  border.color: entry.assigned !== "" ? Qt.lighter(entry.assigned, 1.3)
-                                                      : Qt.darker(root.foreground, 1.5)
-                  opacity: entry.paletteOpen || swatchMouse.containsMouse ? 1 : 0.8
-
-                  MouseArea {
-                    id: swatchMouse
-                    anchors.fill: parent
-                    hoverEnabled: true
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: root.togglePalette(entry.wsId)
-                  }
+                  border.color: Util.alpha(entry.paint, 0.35)
                 }
 
-                TextField {
-                  id: field
-                  width: Style.space(250)
-                  anchors.verticalCenter: parent.verticalCenter
-                  verticalPadding: Style.space(3)
-                  placeholderText: "unnamed"
-                  foreground: root.foreground
-                  font.family: root.fontFamily
+                Row {
+                  id: rowLine
+                  spacing: Style.space(8)
+                  height: Style.space(30)
 
-                  onTextChanged: root.setDraftName(entry.wsId, field.text)
-
-                  onActiveFocusChanged: {
-                    if (activeFocus) root.editingId = entry.wsId
-                    else if (root.editingId === entry.wsId) root.editingId = 0
+                  Text {
+                    width: Style.space(14)
+                    anchors.verticalCenter: parent.verticalCenter
+                    horizontalAlignment: Text.AlignRight
+                    // Workspace 10 sits under the 0 key, so label it the way the
+                    // keyboard does rather than the way Hyprland numbers it.
+                    text: entry.slot === 10 ? "0" : String(entry.slot)
+                    color: entry.focusedWorkspace ? root.foreground : Qt.darker(root.foreground, 1.5)
+                    font.family: root.fontFamily
+                    font.pixelSize: Style.font.body
+                    font.bold: entry.focusedWorkspace
                   }
 
-                  Keys.onPressed: function(event) {
-                    // Enter and Esc only move focus now -- Save is what commits.
-                    // Esc puts the row back to its last saved value.
-                    if (event.key === Qt.Key_Escape) {
-                      field.text = root.hostWidget ? root.hostWidget.nameFor(entry.wsId) : ""
-                      keyCatcher.forceActiveFocus()
-                      event.accepted = true
-                    } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
-                      keyCatcher.forceActiveFocus()
-                      event.accepted = true
+                  // Assigned colour, and the handle that opens the palette.
+                  // Hollow when the workspace has no colour of its own.
+                  Rectangle {
+                    width: Style.space(14)
+                    height: Style.space(14)
+                    radius: height / 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: entry.assigned !== "" ? entry.assigned : "transparent"
+                    border.width: Math.max(1, Style.space(1))
+                    border.color: entry.assigned !== "" ? Qt.lighter(entry.assigned, 1.3)
+                                                        : Qt.darker(root.foreground, 1.5)
+                    opacity: entry.paletteOpen || swatchMouse.containsMouse ? 1 : 0.8
+
+                    MouseArea {
+                      id: swatchMouse
+                      anchors.fill: parent
+                      hoverEnabled: true
+                      cursorShape: Qt.PointingHandCursor
+                      onClicked: root.togglePalette(entry.wsId)
                     }
                   }
-                }
 
-                // Unsaved-change marker for this row.
-                Rectangle {
-                  width: Style.space(6)
-                  height: Style.space(6)
-                  radius: height / 2
-                  anchors.verticalCenter: parent.verticalCenter
-                  visible: entry.changed
-                  color: root.bar ? root.bar.urgent : Color.urgent
+                  TextField {
+                    id: field
+                    width: Style.space(250)
+                    anchors.verticalCenter: parent.verticalCenter
+                    verticalPadding: Style.space(3)
+                    placeholderText: "unnamed"
+                    foreground: root.foreground
+                    font.family: root.fontFamily
+
+                    onTextChanged: root.setDraftName(entry.wsId, field.text)
+
+                    onActiveFocusChanged: {
+                      if (activeFocus) root.editingId = entry.wsId
+                      else if (root.editingId === entry.wsId) root.editingId = 0
+                    }
+
+                    Keys.onPressed: function(event) {
+                      // Enter and Esc only move focus now -- Save is what commits.
+                      // Esc puts the row back to its last saved value.
+                      if (event.key === Qt.Key_Escape) {
+                        field.text = root.hostWidget ? root.hostWidget.nameFor(entry.wsId) : ""
+                        keyCatcher.forceActiveFocus()
+                        event.accepted = true
+                      } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                        keyCatcher.forceActiveFocus()
+                        event.accepted = true
+                      }
+                    }
+                  }
+
+                  // Unsaved-change marker for this row.
+                  Rectangle {
+                    width: Style.space(6)
+                    height: Style.space(6)
+                    radius: height / 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: entry.changed
+                    color: root.bar ? root.bar.urgent : Color.urgent
+                  }
                 }
               }
 
@@ -492,6 +526,26 @@ Panel {
             fontFamily: root.fontFamily
             // Toggle is stateless about the value, so flip it here.
             onClicked: if (root.hostWidget) root.hostWidget.setAlwaysShowNames(!root.hostWidget.alwaysShowNames)
+          }
+
+          Toggle {
+            width: parent.width
+            label: "Show name on switch"
+            description: "When you switch to a named workspace, show its name for a moment at the top of that screen."
+            checked: root.hostWidget ? root.hostWidget.switchFlash : false
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+            onClicked: if (root.hostWidget) root.hostWidget.setSwitchFlash(!root.hostWidget.switchFlash)
+          }
+
+          Toggle {
+            width: parent.width
+            label: "Mark current workspace in editor"
+            description: "Highlight the row of the workspace that is on screen, on each monitor's tab."
+            checked: root.hostWidget ? root.hostWidget.editorMarker : true
+            foreground: root.foreground
+            fontFamily: root.fontFamily
+            onClicked: if (root.hostWidget) root.hostWidget.setEditorMarker(!root.hostWidget.editorMarker)
           }
 
           Toggle {

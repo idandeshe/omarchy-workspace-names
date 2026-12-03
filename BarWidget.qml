@@ -321,6 +321,83 @@ BarWidget {
 
   function setAlwaysShowNames(value) { root.setSetting("alwaysShowNames", value === true) }
   function setUpdateChecks(value) { root.setSetting("updateChecks", value === true) }
+  function setSwitchFlash(value) { root.setSetting("switchFlash", value === true) }
+  function setEditorMarker(value) { root.setSetting("editorMarker", value === true) }
+
+  // ---- Editor marker -------------------------------------------------------
+  // Feature flag for the editor's "you are here" row. On by default: it only
+  // changes the editor, never the bar or the desktop.
+  readonly property bool editorMarker: root.setting("editorMarker", true) !== false
+
+  // The workspace a monitor is showing right now, by connector name; 0 if the
+  // monitor is not plugged in. The editor asks this per tab, so each tab marks
+  // the workspace on its own screen rather than on the bar's.
+  function activeIdOn(name) {
+    var monitors = Hyprland.monitors.values
+    for (var i = 0; i < monitors.length; i++) {
+      var m = monitors[i]
+      if (m && m.name === name) return m.activeWorkspace ? m.activeWorkspace.id : 0
+    }
+    return 0
+  }
+
+  // ---- Name flash on switch ------------------------------------------------
+  // Feature flag, off by default: when you switch to a named workspace, its
+  // name shows for a moment at the top of that screen.
+  //
+  // Every bar owns one, and only the bar on the focused monitor shows it, so a
+  // switch flashes once on the screen it happened on. A workspace that lands
+  // on this screen because it was *moved* -- SUPER+TAB swaps the two monitors --
+  // is not a switch and stays quiet.
+  //
+  // A change is judged a moment after it happens rather than on the spot, for
+  // two reasons: Hyprland's move event and Quickshell's active-workspace update
+  // arrive in either order, and Quickshell can briefly credit a switch to the
+  // wrong monitor until the stock widget's refresh corrects it.
+  readonly property bool switchFlash: root.setting("switchFlash", false) === true
+  readonly property int flashSettleMs: 150
+  // Any move within this window of a change marks the change as a move.
+  readonly property int flashMoveWindowMs: 500
+  // The last workspace this bar settled on. 0 until the first settle, which is
+  // a baseline taken at startup and never a switch.
+  property int flashSettledId: 0
+  property double lastMoveAt: 0
+
+  Connections {
+    target: Hyprland
+    function onRawEvent(event) {
+      var name = event ? String(event.name) : ""
+      if (name === "moveworkspacev2" || name === "moveworkspace") root.lastMoveAt = Date.now()
+    }
+  }
+
+  onFocusedIdChanged: flashSettle.restart()
+
+  Timer {
+    id: flashSettle
+    interval: root.flashSettleMs
+    onTriggered: root.settleFlash()
+  }
+
+  function settleFlash() {
+    var id = root.focusedId
+    var previous = root.flashSettledId
+    root.flashSettledId = id
+    if (previous === 0 || id < 1 || id === previous) return
+    if (!root.switchFlash) return
+    if (!root.monitor || Hyprland.focusedMonitor !== root.monitor) return
+    if (Date.now() - root.lastMoveAt < root.flashMoveWindowMs + root.flashSettleMs) return
+    var label = root.nameFor(id)
+    if (label === "") return
+    var assigned = root.colorFor(id)
+    if (flashLoader.item) flashLoader.item.show(label, assigned !== "" ? assigned : root.baseColor)
+  }
+
+  Loader {
+    id: flashLoader
+    active: root.switchFlash
+    source: Qt.resolvedUrl("SwitchFlash.qml")
+  }
 
   // Same dispatch omarchy.workspaces uses for its pips: a slot on this bar's
   // monitor goes through Omarchy's per-monitor focus, which is what Super + N
